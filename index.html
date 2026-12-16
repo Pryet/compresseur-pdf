@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compresseur PDF</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako_inflate.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f1ea; --card: #fffdf9; --ink: #2a2421; --muted: #7a6f68;
+    --line: #e6ddd2; --accent: #c4553a; --accent-soft: #f5dfd6; --good: #3f7d5c; --good-soft: #dcece2;
+    --warn: #a8741a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1c1917; --card:#26221f; --ink:#f1ebe4; --muted:#a69b92; --line:#3a342f;
+      --accent:#e07a5f; --accent-soft:#3d2a23; --good:#7cc49b; --good-soft:#1f3329; --warn:#e0b04f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 Inter, system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-family: Fraunces, Georgia, serif; font-weight: 800; font-size: 40px; line-height:1.05; margin:0 0 6px; letter-spacing:-.5px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .drop { display:block; border: 2px dashed var(--line); border-radius: 18px; background: var(--card); padding: 38px 20px;
+    text-align:center; cursor:pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop b { display:block; font-size:17px; margin-bottom:4px; }
+  .drop small { color: var(--muted); }
+  .drop svg { display:block; margin:0 auto 8px; width:40px; height:40px; color:var(--accent); margin-bottom:8px; }
+  input[type=file] { display:none; }
+  fieldset { border:none; padding:0; margin: 26px 0 0; }
+  legend { font-weight:600; margin-bottom:10px; font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .opts { display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; }
+  .opts.two { grid-template-columns: repeat(2, 1fr); }
+  .opt { position:relative; }
+  .opt input { position:absolute; opacity:0; }
+  .opt label { display:block; height:100%; background:var(--card); border:1.5px solid var(--line); border-radius:14px;
+    padding:12px 14px; cursor:pointer; transition:border-color .15s, background .15s; }
+  .opt label strong { display:block; font-size:15px; }
+  .opt label span { color:var(--muted); font-size:13px; }
+  .opt input:checked + label { border-color:var(--accent); background:var(--accent-soft); }
+  .opt input:focus-visible + label { outline: 2px solid var(--accent); outline-offset:2px; }
+  .note { font-size:13px; color:var(--muted); margin:10px 2px 0; min-height: 20px; }
+  .note.warn { color: var(--warn); }
+  .list { margin-top:28px; display:flex; flex-direction:column; gap:10px; }
+  .item { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px 16px;
+    display:grid; grid-template-columns: 1fr auto; gap:6px 14px; align-items:center; }
+  .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { color:var(--muted); font-size:13px; grid-column:1; }
+  .meta .gain { color:var(--good); font-weight:600; }
+  .meta .bad { color:var(--warn); font-weight:600; }
+  .bar { grid-column: 1 / -1; height:5px; background:var(--line); border-radius:99px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition: width .2s; }
+  .item.done .bar i { background: var(--good); }
+  button.dl { grid-row: 1 / span 2; grid-column:2; border:none; background:var(--accent); color:#fff; font:600 14px Inter, sans-serif;
+    padding:10px 16px; border-radius:10px; cursor:pointer; }
+  button.dl:hover { filter: brightness(1.08); }
+  button.dl[disabled] { background: var(--line); color: var(--muted); cursor: default; }
+  .alt { grid-column: 1 / -1; font-size: 13px; color: var(--muted); background: var(--bg); border-radius: 10px; padding: 8px 12px; margin-top: 4px; }
+  .alt button { border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 500 13px Inter, sans-serif;
+    padding: 4px 10px; border-radius: 8px; cursor: pointer; margin-left: 4px; }
+  .alt button:hover { border-color: var(--accent); }
+  .foot { margin-top: 34px; font-size: 13px; color: var(--muted); border-top:1px solid var(--line); padding-top: 16px; }
+  .foot p { margin: 0 0 6px; }
+  @media (max-width: 560px) { .opts { grid-template-columns: 1fr; } .opts.two{grid-template-columns:1fr;} h1{font-size:32px;} }
+</style>
+</head>
+<body>
+<main>
+  <h1>Compresseur <span>PDF</span></h1>
+  <p class="sub">Tes fichiers ne quittent jamais ton appareil : tout se passe ici, dans le navigateur.</p>
+
+  <label class="drop" id="drop" for="file">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
+    <b>Dépose tes PDF ici</b>
+    <small>ou clique pour les choisir, plusieurs à la fois si tu veux</small>
+  </label>
+  <input type="file" id="file" accept="application/pdf,.pdf" multiple>
+
+  <fieldset>
+    <legend>Méthode</legend>
+    <div class="opts two">
+      <div class="opt"><input type="radio" name="mode" id="m-smart" value="smart" checked>
+        <label for="m-smart"><strong>Intelligente</strong><span>Recompresse les images, garde le texte sélectionnable. Pour les documents normaux.</span></label></div>
+      <div class="opt"><input type="radio" name="mode" id="m-raster" value="raster">
+        <label for="m-raster"><strong>Tout en image</strong><span>Chaque page devient une photo. Gain énorme sur les scans, mais le texte n'est plus copiable.</span></label></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Niveau</legend>
+    <div class="opts">
+      <div class="opt"><input type="radio" name="lvl" id="l-1" value="light">
+        <label for="l-1"><strong>Léger</strong><span>Qualité quasi intacte</span></label></div>
+      <div class="opt"><input type="radio" name="lvl" id="l-2" value="mid" checked>
+        <label for="l-2"><strong>Équilibré</strong><span>Le bon compromis</span></label></div>
+      <div class="opt"><input type="radio" name="lvl" id="l-3" value="strong">
+        <label for="l-3"><strong>Fort</strong><span>Pour les sites qui limitent à 1-2 Mo</span></label></div>
+    </div>
+  </fieldset>
+  <p class="note" id="note"></p>
+
+  <div class="list" id="list"></div>
+
+  <div class="foot">
+    <p>Change la méthode ou le niveau, puis redépose le fichier pour retenter.</p>
+    <p>En mode « Intelligente », deux moteurs tournent (un maison et Ghostscript, celui qu'utilisent la plupart des sites de compression) et le fichier le plus léger gagne. Le moteur pèse ~15 Mo et se charge au premier fichier.</p>
+    <p>Si un PDF est surtout du texte, il est souvent déjà léger : le gain sera faible, c'est normal. Les PDF qui demandent un mot de passe à l'ouverture ne sont pas pris en charge.</p>
+    <p>Moteur : <a href="https://github.com/okathira/ghostpdl-wasm" style="color:inherit">Ghostscript</a> (licence AGPL), pdf-lib, PDF.js.</p>
+  </div>
+</main>
+
+<script>
+(() => {
+  const { PDFDocument, PDFName, PDFRawStream, PDFArray, PDFNumber, PDFDict, PDFRef } = PDFLib;
+
+  const LEVELS = {
+    light:  { q: 0.82, maxPx: 2600, dpi: 150, gs: 'printer' },
+    mid:    { q: 0.68, maxPx: 1800, dpi: 120, gs: 'ebook' },
+    strong: { q: 0.50, maxPx: 1200, dpi: 90,  gs: 'screen' },
+  };
+
+  const $ = s => document.querySelector(s);
+  const drop = $('#drop'), input = $('#file'), list = $('#list'), note = $('#note');
+
+  // ---- téléchargement (capacité claude.ai, sinon lien classique) ----
+  let downloadsP = null;
+  function getDownloads() {
+    if (!downloadsP) {
+      downloadsP = (window.claude && typeof window.claude.use === 'function')
+        ? window.claude.use('downloads').catch(() => null)
+        : Promise.resolve(null);
+    }
+    return downloadsP;
+  }
+  getDownloads();
+
+  async function saveFile(blob, filename, btn) {
+    const dl = await getDownloads();
+    if (dl) {
+      try { await dl.save({ filename, data: blob }); btn.textContent = 'Enregistré ✓'; }
+      catch (e) {
+        if (e && e.code === 'declined') return;
+        if (e && e.code === 'rate_limited') { btn.textContent = 'Réessaie dans un instant'; return; }
+        fallbackSave(blob, filename);
+      }
+      return;
+    }
+    fallbackSave(blob, filename);
+  }
+  function fallbackSave(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+
+  // ---- UI ----
+  const fmt = n => n < 1024 * 1024 ? (n / 1024).toFixed(0) + ' Ko' : (n / 1024 / 1024).toFixed(2).replace('.', ',') + ' Mo';
+  const updateNote = () => {
+    const raster = document.querySelector('input[name=mode]:checked').value === 'raster';
+    note.textContent = raster ? 'Attention : en mode « tout en image », la recherche et le copier-coller de texte ne marcheront plus dans le PDF compressé.' : '';
+    note.className = 'note' + (raster ? ' warn' : '');
+  };
+  document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', updateNote));
+
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => handle([...e.dataTransfer.files]));
+  input.addEventListener('change', () => { handle([...input.files]); input.value = ''; });
+
+  let queue = Promise.resolve();
+  function handle(files) {
+    const pdfs = files.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+    if (!pdfs.length) return;
+    // Nouveau dépôt : on fait place nette (les fichiers encore en cours restent)
+    list.querySelectorAll('.item.finished').forEach(el => el.remove());
+    pdfs.forEach(f => {
+      const mode = document.querySelector('input[name=mode]:checked').value;
+      const lvl = document.querySelector('input[name=lvl]:checked').value;
+      const row = makeRow(f);
+      queue = queue.then(() => processFile(f, mode, LEVELS[lvl], row));
+    });
+  }
+
+  function makeRow(f) {
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `<div class="name"></div><button class="dl" disabled>En attente…</button><div class="meta">${fmt(f.size)}</div><div class="bar"><i></i></div>`;
+    el.querySelector('.name').textContent = f.name;
+    list.prepend(el);
+    return {
+      el,
+      progress: p => { el.querySelector('.bar i').style.width = Math.round(p * 100) + '%'; },
+      meta: html => { el.querySelector('.meta').innerHTML = html; },
+      btn: el.querySelector('.dl'),
+    };
+  }
+
+  // ---- Moteur Ghostscript (le même genre d'outil que les sites en ligne), chargé à la demande ----
+  let gsP = null;
+  function getGs() {
+    if (!gsP) gsP = (async () => {
+      const wasmUrl = new URL('gs.wasm', document.baseURI).href;
+      const jsUrl = new URL('gs.js', document.baseURI).href;
+      const [mod, buf] = await Promise.all([
+        import(jsUrl),
+        fetch(wasmUrl).then(r => { if (!r.ok) throw new Error('wasm ' + r.status); return r.arrayBuffer(); }),
+      ]);
+      const compiled = await WebAssembly.compile(buf);
+      return { factory: mod.default, compiled };
+    })().catch(e => { console.warn('Ghostscript indisponible', e); return null; });
+    return gsP;
+  }
+
+  async function runGs(bytes, preset) {
+    const gs = await getGs();
+    if (!gs) return null;
+    await new Promise(r => setTimeout(r, 30)); // laisse l'interface se mettre à jour
+    try {
+      const M = await gs.factory({
+        print() {}, printErr() {},
+        instantiateWasm(imports, cb) { WebAssembly.instantiate(gs.compiled, imports).then(i => cb(i, gs.compiled)); return {}; },
+      });
+      M.FS.writeFile('in.pdf', bytes);
+      const rc = M.callMain([
+        '-sDEVICE=pdfwrite', '-dCompatibilityLevel=1.5', `-dPDFSETTINGS=/${preset}`,
+        '-dNOPAUSE', '-dBATCH', '-dQUIET', '-dSAFER',
+        '-dDetectDuplicateImages=true', '-dCompressFonts=true', '-dSubsetFonts=true',
+        '-sOutputFile=out.pdf', 'in.pdf',
+      ]);
+      if (rc !== 0) return null;
+      const out = M.FS.readFile('out.pdf');
+      return out && out.length > 200 ? out : null;
+    } catch (e) { console.warn('Ghostscript a échoué', e); return null; }
+  }
+
+  // ---- Contrôle qualité : même nombre de pages, texte intact ----
+  function charBag(s) {
+    const m = new Map();
+    for (const ch of s.normalize('NFC')) if (/[\p{L}\p{N}]/u.test(ch)) m.set(ch, (m.get(ch) || 0) + 1);
+    return m;
+  }
+  function missingChars(a, b) { let k = 0; for (const [ch, c] of a) k += Math.max(0, c - (b.get(ch) || 0)); return k; }
+  async function pdfInfo(bytes) {
+    const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: true }).promise;
+    const n = doc.numPages;
+    let txt = '';
+    if (n <= 400) {
+      for (let i = 1; i <= n; i++) {
+        const p = await doc.getPage(i);
+        const tc = await p.getTextContent();
+        txt += tc.items.map(it => it.str || '').join('');
+        p.cleanup();
+      }
+    }
+    await doc.destroy();
+    return { n, chars: charBag(txt) };
+  }
+
+  async function bestOf(bytes, cfg, progress, row) {
+    const orig = await pdfInfo(bytes).catch(e => { if (e && e.name === 'PasswordException') throw e; return null; });
+    const cands = [];
+    let firstErr = null;
+    try { cands.push(await smartCompress(bytes.slice(), cfg, p => progress(p * 0.35))); }
+    catch (e) { firstErr = e; }
+
+    row.btn.textContent = gsLoadedOnce ? 'Compression…' : 'Chargement du moteur…';
+    const g = await runGs(bytes.slice(), cfg.gs);
+    gsLoadedOnce = true;
+    row.btn.textContent = 'Compression…';
+    progress(0.7);
+    if (g) {
+      cands.push(g);
+      try { cands.push(await smartCompress(g.slice(), cfg, p => progress(0.7 + p * 0.25))); } catch {}
+    }
+    if (!cands.length) throw firstErr || new Error('échec');
+
+    const safe = [], risky = [];
+    for (const c of cands) {
+      const info = await pdfInfo(c).catch(() => null);
+      if (!info) continue;
+      if (orig && info.n !== orig.n) continue;                       // pages perdues : poubelle
+      if (orig && missingChars(orig.chars, info.chars) > 2) risky.push(c); // texte abîmé
+      else safe.push(c);
+    }
+    const smallest = arr => arr.reduce((a, b) => (b.length < a.length ? b : a));
+    if (!safe.length && !risky.length) throw firstErr || new Error('échec');
+    if (!safe.length) return { out: smallest(risky), textWarning: true };
+    const out = smallest(safe);
+    const alt = risky.length ? smallest(risky) : null;
+    return { out, alt: alt && alt.length < out.length * 0.85 ? alt : null };
+  }
+  let gsLoadedOnce = false;
+
+  async function processFile(file, mode, cfg, row) {
+    row.btn.textContent = 'Compression…';
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const res = mode === 'raster'
+        ? { out: await rasterize(bytes, cfg, row.progress) }
+        : await bestOf(bytes, cfg, row.progress, row);
+      const out = res.out;
+      row.progress(1);
+      row.el.classList.add('done');
+      const before = file.size, after = out.length;
+      const base = file.name.replace(/\.pdf$/i, '');
+      if (after < before) {
+        const pct = Math.min(99, Math.round((1 - after / before) * 100));
+        row.meta(`${fmt(before)} → <b>${fmt(after)}</b> · <span class="gain">−${pct} %</span>` +
+          (res.textWarning ? ` · <span class="bad">certains mots peuvent mal se copier-coller</span>` : ''));
+        const blob = new Blob([out], { type: 'application/pdf' });
+        row.btn.disabled = false; row.btn.textContent = 'Télécharger';
+        row.btn.onclick = () => saveFile(blob, file.name, row.btn);
+        if (res.alt && res.alt.length < before) {
+          const altPct = Math.min(99, Math.round((1 - res.alt.length / before) * 100));
+          const altBlob = new Blob([res.alt], { type: 'application/pdf' });
+          const box = document.createElement('div');
+          box.className = 'alt';
+          box.innerHTML = `Version encore plus légère dispo : <b>${fmt(res.alt.length)}</b> (−${altPct} %), mais le copier-coller de certains mots y est abîmé (évite pour un CV). <button type="button">La prendre quand même</button>`;
+          box.querySelector('button').onclick = e => saveFile(altBlob, file.name, e.currentTarget);
+          row.el.appendChild(box);
+        }
+      } else {
+        row.meta(`${fmt(before)} · <span class="bad">déjà bien optimisé, pas de gain avec ce réglage</span>${mode === 'smart' ? ' · essaie « Fort » ou « Tout en image »' : ''}`);
+        row.btn.textContent = 'Rien à gagner';
+      }
+    } catch (err) {
+      console.error(err);
+      const msg = /encrypt/i.test(String(err && err.message)) || (err && err.name === 'PasswordException')
+        ? 'ce PDF est protégé par mot de passe'
+        : 'impossible de lire ce PDF';
+      row.meta(`<span class="bad">Oups : ${msg}.</span>`);
+      row.btn.textContent = 'Échec';
+    } finally {
+      row.el.classList.add('finished');
+    }
+  }
+
+  // ================= MODE INTELLIGENT =================
+  const nameOf = o => (o instanceof PDFName) ? o.asString() : null; // "/DCTDecode"
+  const num = (dict, key, ctx) => { const v = dict.lookup(PDFName.of(key)); return v instanceof PDFNumber ? v.asNumber() : undefined; };
+
+  function filters(dict) {
+    const f = dict.lookup(PDFName.of('Filter'));
+    if (!f) return [];
+    if (f instanceof PDFName) return [f.asString()];
+    if (f instanceof PDFArray) return f.asArray().map(x => nameOf(dict.context.lookup(x))).filter(Boolean);
+    return ['?'];
+  }
+
+  // Nombre de composantes couleur, ou null si espace non géré
+  function components(dict) {
+    const cs = dict.lookup(PDFName.of('ColorSpace'));
+    if (cs instanceof PDFName) {
+      const n = cs.asString();
+      if (n === '/DeviceRGB' || n === '/CalRGB') return 3;
+      if (n === '/DeviceGray' || n === '/CalGray') return 1;
+      return null;
+    }
+    if (cs instanceof PDFArray) {
+      const kind = nameOf(dict.context.lookup(cs.get(0)));
+      if (kind === '/ICCBased') {
+        const icc = dict.context.lookup(cs.get(1));
+        const n = icc && icc.dict ? num(icc.dict, 'N') : undefined;
+        return (n === 3 || n === 1) ? n : null;
+      }
+      if (kind === '/CalRGB') return 3;
+      if (kind === '/CalGray') return 1;
+    }
+    return null;
+  }
+
+  function pngUnpredict(data, colors, bpc, columns) {
+    const bpp = Math.max(1, Math.ceil(colors * bpc / 8));
+    const rowLen = Math.ceil(colors * bpc * columns / 8);
+    const rows = Math.floor(data.length / (rowLen + 1));
+    const out = new Uint8Array(rows * rowLen);
+    let prev = new Uint8Array(rowLen);
+    for (let r = 0; r < rows; r++) {
+      const type = data[r * (rowLen + 1)];
+      const src = data.subarray(r * (rowLen + 1) + 1, (r + 1) * (rowLen + 1));
+      const cur = out.subarray(r * rowLen, (r + 1) * rowLen);
+      for (let i = 0; i < rowLen; i++) {
+        const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+        let v = src[i];
+        switch (type) {
+          case 1: v += a; break;
+          case 2: v += b; break;
+          case 3: v += (a + b) >> 1; break;
+          case 4: { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+            v += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c); break; }
+        }
+        cur[i] = v & 255;
+      }
+      prev = cur;
+    }
+    return out;
+  }
+
+  function a85(src) {
+    const buf = new Uint8Array(src.length * 4 + 8); let n = 0;
+    const out = { push: (...b) => { for (const x of b) buf[n++] = x; } };
+    let tuple = 0, count = 0;
+    let i = 0;
+    if (src[0] === 0x3c && src[1] === 0x7e) i = 2; // "<~"
+    for (; i < src.length; i++) {
+      const c = src[i];
+      if (c === 0x7e) break; // "~>"
+      if (c <= 0x20) continue;
+      if (c === 0x7a && count === 0) { out.push(0, 0, 0, 0); continue; } // "z"
+      if (c < 0x21 || c > 0x75) return null;
+      tuple = tuple * 85 + (c - 33); count++;
+      if (count === 5) { out.push((tuple >>> 24) & 255, (tuple >>> 16) & 255, (tuple >>> 8) & 255, tuple & 255); tuple = 0; count = 0; }
+    }
+    if (count > 1) {
+      for (let k = count; k < 5; k++) tuple = tuple * 85 + 84;
+      const b = [(tuple >>> 24) & 255, (tuple >>> 16) & 255, (tuple >>> 8) & 255, tuple & 255];
+      for (let k = 0; k < count - 1; k++) out.push(b[k]);
+    }
+    return buf.slice(0, n);
+  }
+  function ahx(src) {
+    const s = new TextDecoder('latin1').decode(src).replace(/[^0-9a-fA-F>]/g, '');
+    const hex = s.split('>')[0];
+    const out = new Uint8Array(Math.ceil(hex.length / 2));
+    for (let i = 0; i < out.length; i++) out[i] = parseInt((hex.substr(i * 2, 2) + '0').slice(0, 2), 16);
+    return out;
+  }
+
+  async function decodeImage(stream, dict) {
+    const fl = filters(dict);
+    const w = num(dict, 'Width'), h = num(dict, 'Height');
+    if (!w || !h) return null;
+    if (dict.lookup(PDFName.of('ImageMask'))) return null;
+    if (dict.lookup(PDFName.of('Decode'))) return null;
+    if (num(dict, 'BitsPerComponent') !== 8) return null;
+    const n = components(dict);
+    if (!n) return null;
+    // Décode les filtres « d'emballage » (ASCII85, ASCIIHex, Flate devant un JPEG)
+    let raw = stream.contents;
+    let parmsAll = dict.lookup(PDFName.of('DecodeParms'));
+    let flateParms = parmsAll instanceof PDFDict ? parmsAll : null;
+    while (fl.length > 1) {
+      const f = fl.shift();
+      if (f === '/ASCII85Decode' || f === '/A85') raw = a85(raw);
+      else if (f === '/ASCIIHexDecode' || f === '/AHx') raw = ahx(raw);
+      else if (f === '/FlateDecode' || f === '/Fl') { try { raw = pako.inflate(raw); } catch { return null; } }
+      else return null;
+      if (!raw) return null;
+    }
+    if (parmsAll instanceof PDFArray) {
+      const last = dict.context.lookup(parmsAll.get(parmsAll.size() - 1));
+      flateParms = last instanceof PDFDict ? last : null;
+    }
+    if (fl[0] === '/DCT') fl[0] = '/DCTDecode';
+    if (fl[0] === '/Fl') fl[0] = '/FlateDecode';
+
+    if (fl.length === 1 && fl[0] === '/DCTDecode') {
+      try {
+        const bmp = await createImageBitmap(new Blob([raw], { type: 'image/jpeg' }));
+        return { source: bmp, w: bmp.width, h: bmp.height };
+      } catch { return null; }
+    }
+    if (fl.length === 1 && fl[0] === '/FlateDecode') {
+      let data;
+      try { data = pako.inflate(raw); } catch { return null; }
+      const pred = flateParms ? num(flateParms, 'Predictor') : undefined;
+      if (pred && pred >= 10) data = pngUnpredict(data, n, 8, w);
+      else if (pred && pred > 1) return null;
+      if (data.length < w * h * n) return null;
+      const rgba = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0, j = 0, k = 0; i < w * h; i++, k += 4) {
+        if (n === 3) { rgba[k] = data[j++]; rgba[k + 1] = data[j++]; rgba[k + 2] = data[j++]; }
+        else { const g = data[j++]; rgba[k] = rgba[k + 1] = rgba[k + 2] = g; }
+        rgba[k + 3] = 255;
+      }
+      return { source: new ImageData(rgba, w, h), w, h };
+    }
+    return null;
+  }
+
+  function canvasToJpeg(canvas, q) {
+    return new Promise((res, rej) => canvas.toBlob(b => b ? res(b) : rej(new Error('toBlob')), 'image/jpeg', q))
+      .then(b => b.arrayBuffer()).then(ab => new Uint8Array(ab));
+  }
+
+  async function smartCompress(bytes, cfg, progress) {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    const ctx = doc.context;
+    const objs = ctx.enumerateIndirectObjects();
+
+    // Les masques (transparence) ne doivent pas être convertis en JPEG couleur
+    const maskRefs = new Set();
+    for (const [, obj] of objs) {
+      if (obj instanceof PDFRawStream) {
+        for (const k of ['SMask', 'Mask']) {
+          const v = obj.dict.get(PDFName.of(k));
+          if (v instanceof PDFRef) maskRefs.add(v.toString());
+        }
+      }
+    }
+
+    const images = objs.filter(([ref, obj]) =>
+      obj instanceof PDFRawStream &&
+      nameOf(obj.dict.lookup(PDFName.of('Subtype'))) === '/Image' &&
+      !maskRefs.has(ref.toString()));
+
+    const canvas = document.createElement('canvas');
+    const c2d = canvas.getContext('2d');
+    let done = 0;
+    for (const [ref, stream] of images) {
+      done++;
+      progress(0.05 + 0.85 * done / Math.max(1, images.length));
+      const dict = stream.dict;
+      if (stream.contents.length < 4 * 1024) continue; // trop petite pour valoir le coup
+      const img = await decodeImage(stream, dict);
+      if (!img) continue;
+
+      const scale = Math.min(1, cfg.maxPx / Math.max(img.w, img.h));
+      const tw = Math.max(1, Math.round(img.w * scale)), th = Math.max(1, Math.round(img.h * scale));
+      canvas.width = tw; canvas.height = th;
+      c2d.fillStyle = '#fff'; c2d.fillRect(0, 0, tw, th);
+      if (img.source instanceof ImageData) {
+        if (scale === 1) c2d.putImageData(img.source, 0, 0);
+        else c2d.drawImage(await createImageBitmap(img.source), 0, 0, tw, th);
+      } else {
+        c2d.imageSmoothingQuality = 'high';
+        c2d.drawImage(img.source, 0, 0, tw, th);
+        img.source.close && img.source.close();
+      }
+      const jpg = await canvasToJpeg(canvas, cfg.q);
+      if (jpg.length >= stream.contents.length * 0.92) continue; // pas assez de gain : on garde l'original
+
+      const fresh = ctx.stream(jpg, {
+        Type: 'XObject', Subtype: 'Image', Width: tw, Height: th,
+        ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode',
+      });
+      for (const k of ['SMask', 'Mask', 'Intent', 'Interpolate', 'OC', 'Metadata']) {
+        const v = dict.get(PDFName.of(k));
+        if (v !== undefined) fresh.dict.set(PDFName.of(k), v);
+      }
+      ctx.assign(ref, fresh);
+    }
+    canvas.width = canvas.height = 1;
+    progress(0.95);
+    return await doc.save({ useObjectStreams: true, addDefaultPage: false });
+  }
+
+  // ================= MODE TOUT EN IMAGE =================
+  async function rasterize(bytes, cfg, progress) {
+    const src = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: true }).promise;
+    const out = await PDFDocument.create();
+    const canvas = document.createElement('canvas');
+    const c2d = canvas.getContext('2d');
+    for (let i = 1; i <= src.numPages; i++) {
+      const page = await src.getPage(i);
+      const base = page.getViewport({ scale: 1 }); // en points (1/72 pouce)
+      let scale = cfg.dpi / 72;
+      scale = Math.min(scale, cfg.maxPx * 1.4 / Math.max(base.width, base.height));
+      const vp = page.getViewport({ scale });
+      canvas.width = Math.ceil(vp.width); canvas.height = Math.ceil(vp.height);
+      c2d.fillStyle = '#fff'; c2d.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: c2d, viewport: vp }).promise;
+      const jpg = await canvasToJpeg(canvas, cfg.q);
+      const im = await out.embedJpg(jpg);
+      const p = out.addPage([base.width, base.height]);
+      p.drawImage(im, { x: 0, y: 0, width: base.width, height: base.height });
+      page.cleanup();
+      progress(0.05 + 0.9 * i / src.numPages);
+    }
+    await src.destroy();
+    canvas.width = canvas.height = 1;
+    return await out.save({ useObjectStreams: true });
+  }
+})();
+</script>
+</body>
+</html>
